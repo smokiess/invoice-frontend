@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Invoice App</title>
+<style>
+body { font-family: Arial; background:#f4f6f8; margin:0; padding:0;}
+.container { max-width:950px; margin:auto; padding:20px;}
+.section { background:white; padding:20px; border-radius:8px; margin-bottom:20px; box-shadow:0 0 10px rgba(0,0,0,0.1);}
+h2,h3{text-align:center;}
+input, select, textarea{padding:6px;margin:4px;width:calc(100%-20px);}
+button{padding:6px 12px;margin:4px;background:#007bff;color:white;border:none;border-radius:4px;cursor:pointer;}
+button:hover{background:#0056b3;}
+table{width:100%;border-collapse:collapse;margin-top:10px;}
+th,td{border:1px solid #ddd;padding:8px;text-align:center;}
+th{background:#007bff;color:white;}
+.small-table th,.small-table td{font-size:13px;padding:4px;}
+.total-box{text-align:right;font-size:18px;margin-top:10px;}
+.list-box{max-height:150px;overflow-y:auto;margin-top:10px;border:1px solid #ccc;padding:5px;border-radius:4px;}
+@media print{body * {visibility:hidden;} #invoice-printable,#invoice-printable *{visibility:visible;} #invoice-printable{position:absolute;top:0;left:0;width:100%;font-size:14px;}}
+#invoice-printable{padding:20px;font-size:14px;color:#333;}
+#invoice-printable h2{color:#007bff;margin-bottom:0;}
+#invoice-printable .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;}
+#invoice-printable table{width:100%;border-collapse:collapse;margin-top:10px;}
+#invoice-printable th,#invoice-printable td{border:1px solid #ccc;padding:8px;}
+#invoice-printable th{background:#007bff;color:white;}
+#invoice-printable tbody tr:nth-child(even){background:#f2f2f2;}
+#invoice-printable .totals{margin-top:15px;text-align:right;font-size:18px;font-weight:bold;}
+#invoice-printable .footer{text-align:center;margin-top:20px;font-size:12px;color:#777;}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+<div class="container">
+
+<!-- Clients & Items -->
+<div class="section">
+<h3>Clients & Items</h3>
+<div>
+<input type="text" id="newClient" placeholder="Client Name">
+<input type="text" id="newClientPhone" placeholder="Client Phone">
+<input type="text" id="newClientAddress" placeholder="Client Address">
+<button onclick="saveClient()">Add / Save Client</button>
+</div>
+<div class="list-box">
+<table id="client-table" class="small-table">
+<thead><tr><th>Name</th><th>Phone</th><th>Address</th><th>Actions</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<hr>
+<div>
+<input type="text" id="newItemName" placeholder="Item Name">
+<input type="text" id="newItemDesc" placeholder="Item Description">
+<input type="number" id="newItemPrice" placeholder="Price">
+<button onclick="saveItem()">Add / Save Item</button>
+</div>
+<div class="list-box">
+<table id="item-table" class="small-table">
+<thead><tr><th>Name</th><th>Description</th><th>Price</th><th>Actions</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+
+<!-- Invoice Builder -->
+<div class="section">
+<h3>Create Invoice</h3>
+<label>Invoice No:</label>
+<span id="invoiceNo">1001</span><br><br>
+<label>Client:</label>
+<select id="clientSelect"><option value="">Select Client</option></select><br><br>
+<label>Issue Date:</label>
+<input type="date" id="issueDate"><br><br>
+<label>Due Date:</label>
+<input type="date" id="dueDate"><br><br>
+<label>Item:</label>
+<select id="itemSelect"><option value="">Select Item</option></select>
+<input type="number" id="itemQty" placeholder="Qty" value="1">
+<textarea id="itemDesc" placeholder="Item Description (optional)"></textarea>
+<button onclick="addInvoiceItem()">Add Item</button>
+<table>
+<thead><tr><th>Item</th><th>Description</th><th>Price</th><th>Qty</th><th>Total</th><th>Remove</th></tr></thead>
+<tbody id="invoice-items"></tbody>
+</table>
+<div class="total-box">Total: <span id="grandTotal">$0.00</span></div>
+<button onclick="saveInvoice()">Save Invoice</button>
+<button onclick="updatePrintableInvoice(); window.print()">Print / PDF</button>
+<button onclick="sendInvoiceWhatsApp()">Send via WhatsApp</button>
+</div>
+
+<!-- Printable Invoice -->
+<div class="section" id="invoice-printable">
+<div class="header"><h2>Invoice</h2></div>
+<p><strong>Invoice No:</strong> <span id="printInvoiceNo"></span></p>
+<p><strong>Client:</strong> <span id="printClient"></span></p>
+<p><strong>Phone:</strong> <span id="printPhone"></span></p>
+<p><strong>Address:</strong> <span id="printAddress"></span></p>
+<p><strong>Issue Date:</strong> <span id="printIssueDate"></span></p>
+<p><strong>Due Date:</strong> <span id="printDueDate"></span></p>
+<table>
+<thead><tr><th>Item</th><th>Description</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
+<tbody id="printItems"></tbody>
+</table>
+<div class="totals">Total: <span id="printGrandTotal">$0.00</span></div>
+<div class="footer">Thank you for your business!</div>
+</div>
+
+</div>
+
+<script>
+// -------------------- SUPABASE CONFIG --------------------
+const API_URL = 'https://rkhdllwzplvriuwsyrhd.supabase.co/rest/v1';
+const API_KEY = 'sb_publishable_QjgA0NI3xPG66xo6v8-okA_JxQWHvKN';
+const headers = { 'apikey': API_KEY, 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' };
+
+// -------------------- VARIABLES --------------------
+let clients = [], items = [], invoiceItems = [];
+let invoiceNumber = 1001, editingClient=null, editingItem=null;
+
+// -------------------- CLIENT FUNCTIONS --------------------
+async function fetchClients(){
+    const res = await fetch(`${API_URL}/clients?select=*`, {headers});
+    clients = await res.json();
+    populateClients();
+}
+function populateClients(){
+    const select = document.getElementById("clientSelect");
+    select.innerHTML = '<option value="">Select Client</option>';
+    const tbody = document.querySelector("#client-table tbody");
+    tbody.innerHTML='';
+    clients.forEach(c=>{
+        let opt = document.createElement("option");
+        opt.value = c.id; opt.text=c.name;
+        select.add(opt);
+        tbody.innerHTML+=`<tr>
+        <td>${c.name}</td><td>${c.phone||''}</td><td>${c.address||''}</td>
+        <td>
+        <button onclick="editClient(${c.id})">Edit</button>
+        <button onclick="deleteClient(${c.id})">Delete</button>
+        </td>
+        </tr>`;
+    });
+}
+async function saveClient(){
+    const name=document.getElementById("newClient").value.trim();
+    const phone=document.getElementById("newClientPhone").value.trim();
+    const address=document.getElementById("newClientAddress").value.trim();
+    if(!name) return alert("Enter client name");
+
+    if(editingClient){
+        await fetch(`${API_URL}/clients?id=eq.${editingClient}`, { method:'PATCH', headers, body: JSON.stringify({name, phone, address}) });
+        editingClient=null;
+    } else {
+        await fetch(`${API_URL}/clients`, { method:'POST', headers, body: JSON.stringify({name, phone, address}) });
+    }
+    document.getElementById("newClient").value='';
+    document.getElementById("newClientPhone").value='';
+    document.getElementById("newClientAddress").value='';
+    fetchClients();
+}
+function editClient(id){
+    const c = clients.find(c=>c.id===id);
+    if(!c) return;
+    document.getElementById("newClient").value=c.name;
+    document.getElementById("newClientPhone").value=c.phone;
+    document.getElementById("newClientAddress").value=c.address;
+    editingClient=id;
+}
+async function deleteClient(id){
+    if(!confirm("Delete client?")) return;
+    await fetch(`${API_URL}/clients?id=eq.${id}`, { method:'DELETE', headers });
+    fetchClients();
+}
+
+// -------------------- ITEM FUNCTIONS --------------------
+async function fetchItems(){
+    const res = await fetch(`${API_URL}/items?select=*`, {headers});
+    items = await res.json();
+    populateItems();
+}
+function populateItems(){
+    const select=document.getElementById("itemSelect");
+    select.innerHTML='<option value="">Select Item</option>';
+    const tbody=document.querySelector("#item-table tbody");
+    tbody.innerHTML='';
+    items.forEach(i=>{
+        let opt=document.createElement("option");
+        opt.value=i.id; opt.text=`${i.name} - $${i.price.toFixed(2)}`;
+        opt.dataset.desc=i.description;
+        opt.dataset.price=i.price;
+        select.add(opt);
+        tbody.innerHTML+=`<tr>
+        <td>${i.name}</td><td>${i.description}</td><td>$${i.price.toFixed(2)}</td>
+        <td>
+        <button onclick="editItem(${i.id})">Edit</button>
+        <button onclick="deleteItem(${i.id})">Delete</button>
+        </td>
+        </tr>`;
+    });
+}
+async function saveItem(){
+    const name=document.getElementById("newItemName").value.trim();
+    const desc=document.getElementById("newItemDesc").value.trim();
+    const price=parseFloat(document.getElementById("newItemPrice").value);
+    if(!name || isNaN(price) || price<=0) return alert("Enter valid item");
+
+    if(editingItem){
+        await fetch(`${API_URL}/items?id=eq.${editingItem}`, { method:'PATCH', headers, body: JSON.stringify({name, description:desc, price}) });
+        editingItem=null;
+    } else {
+        await fetch(`${API_URL}/items`, { method:'POST', headers, body: JSON.stringify({name, description:desc, price}) });
+    }
+
+    document.getElementById("newItemName").value='';
+    document.getElementById("newItemDesc").value='';
+    document.getElementById("newItemPrice").value='';
+    fetchItems();
+}
+function editItem(id){
+    const i=items.find(i=>i.id===id);
+    if(!i) return;
+    document.getElementById("newItemName").value=i.name;
+    document.getElementById("newItemDesc").value=i.description;
+    document.getElementById("newItemPrice").value=i.price;
+    editingItem=id;
+}
+async function deleteItem(id){
+    if(!confirm("Delete item?")) return;
+    await fetch(`${API_URL}/items?id=eq.${id}`, { method:'DELETE', headers });
+    fetchItems();
+}
+
+// -------------------- INVOICE --------------------
+function addInvoiceItem(){
+    const select=document.getElementById("itemSelect");
+    const id=parseInt(select.value);
+    if(!id) return alert("Select item");
+    const item=items.find(i=>i.id===id);
+    const qty=parseFloat(document.getElementById("itemQty").value);
+    const desc=document.getElementById("itemDesc").value || item.description;
+    if(isNaN(qty)||qty<=0) return alert("Enter quantity");
+    invoiceItems.push({itemId:item.id,name:item.name,description:desc,price:item.price,qty,total:item.price*qty});
+    renderInvoiceItems();
+}
+function renderInvoiceItems(){
+    const tbody=document.getElementById("invoice-items");
+    tbody.innerHTML='';
+    let total=0;
+    invoiceItems.forEach((i,index)=>{
+        total+=i.total;
+        tbody.innerHTML+=`<tr>
+        <td>${i.name}</td><td>${i.description}</td><td>$${i.price.toFixed(2)}</td><td>${i.qty}</td><td>$${i.total.toFixed(2)}</td>
+        <td><button onclick="removeInvoiceItem(${index})">X</button></td>
+        </tr>`;
+    });
+    document.getElementById("grandTotal").innerText="$"+total.toFixed(2);
+}
+function removeInvoiceItem(index){ invoiceItems.splice(index,1); renderInvoiceItems(); }
+
+async function saveInvoice(){
+    const clientId=parseInt(document.getElementById("clientSelect").value);
+    if(!clientId) return alert("Select client");
+    if(invoiceItems.length===0) return alert("Add items");
+    const issue=document.getElementById("issueDate").value;
+    const due=document.getElementById("dueDate").value;
+    const total=invoiceItems.reduce((s,i)=>s+i.total,0);
+
+    await fetch(`${API_URL}/invoices`, { 
+        method:'POST', 
+        headers, 
+        body: JSON.stringify({invoice_no:invoiceNumber, client_id:clientId, issue_date:issue, due_date:due, total, items:invoiceItems})
+    });
+
+    invoiceItems=[]; renderInvoiceItems(); invoiceNumber++;
+    document.getElementById("invoiceNo").innerText=invoiceNumber;
+    alert("Invoice saved!");
+}
+
+// -------------------- PRINT & WHATSAPP --------------------
+function updatePrintableInvoice(){
+    const clientId=parseInt(document.getElementById("clientSelect").value);
+    if(!clientId) return;
+    const client=clients.find(c=>c.id===clientId);
+    document.getElementById("printInvoiceNo").innerText=document.getElementById("invoiceNo").innerText;
+    document.getElementById("printClient").innerText=client.name;
+    document.getElementById("printPhone").innerText=client.phone;
+    document.getElementById("printAddress").innerText=client.address;
+    document.getElementById("printIssueDate").innerText=document.getElementById("issueDate").value;
+    document.getElementById("printDueDate").innerText=document.getElementById("dueDate").value;
+    const tbody=document.getElementById("printItems");
+    tbody.innerHTML='';
+    let total=0;
+    invoiceItems.forEach(i=>{
+        total+=i.total;
+        tbody.innerHTML+=`<tr><td>${i.name}</td><td>${i.description}</td><td>$${i.price.toFixed(2)}</td><td>${i.qty}</td><td>$${i.total.toFixed(2)}</td></tr>`;
+    });
+    document.getElementById("printGrandTotal").innerText="$"+total.toFixed(2);
+}
+
+async function sendInvoiceWhatsApp(){
+    const clientId=parseInt(document.getElementById("clientSelect").value);
+    if(!clientId) return alert("Select client");
+    const client=clients.find(c=>c.id===clientId);
+    if(!client.phone) return alert("Client phone missing");
+    updatePrintableInvoice();
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.text(`Invoice No: ${document.getElementById("invoiceNo").innerText}`, 14, 20);
+    doc.text(`Client: ${client.name}`,14,30);
+    doc.text(`Phone: ${client.phone}`,14,37);
+    doc.text(`Issue Date: ${document.getElementById("issueDate").value}`,14,44);
+    doc.text(`Due Date: ${document.getElementById("dueDate").value}`,14,51);
+    doc.autoTable({startY:60, head:[['Item','Desc','Price','Qty','Total']], body:invoiceItems.map(i=>[i.name,i.description,i.price.toFixed(2),i.qty,i.total.toFixed(2)])});
+    const pdfBlob=doc.output('blob');
+    const pdfUrl=URL.createObjectURL(pdfBlob);
+    const a=document.createElement('a'); a.href=pdfUrl; a.download='Invoice.pdf'; a.click();
+
+    const message=`Hello ${client.name}, your invoice is ready. Please see the PDF after downloading.`;
+    window.open(`https://web.whatsapp.com/send?phone=${client.phone}&text=${encodeURIComponent(message)}`);
+}
+
+// -------------------- INIT --------------------
+document.getElementById("invoiceNo").innerText=invoiceNumber;
+fetchClients();
+fetchItems();
+
+</script>
+</body>
+</html>
